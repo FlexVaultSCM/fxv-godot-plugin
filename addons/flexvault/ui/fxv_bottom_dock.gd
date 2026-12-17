@@ -942,7 +942,7 @@ func _on_history_loaded(res: FxvRunner.FxvResult, previously_selected_rev: Strin
 				_render_change_info(previously_selected_rev, _change_info_cache[previously_selected_rev])
 
 		_history_loaded_fingerprint = _current_history_fingerprint()
-		_status_label.text = "History loaded (%d commits)." % hp.entries.size()
+		_status_label.text = "History loaded."
 	else:
 		_status_label.text = "Failed to load history."
 
