@@ -92,15 +92,17 @@ func _build_ui() -> void:
 
 	toolbar.add_spacer(false)
 
-	_user_branch_label = Label.new()
-	_user_branch_label.text = "User: -%s" % _version_suffix()
-	toolbar.add_child(_user_branch_label)
-
-	# Shown only while nobody is logged in (or a broker sign-in expired); opens the login dialog.
-	_login_btn = FxvSetupPanel.make_primary_button("Log In...")
-	_login_btn.custom_minimum_size = Vector2(0, 0)
-	_login_btn.visible = false
+	# The user part of the status line. Reads "Log In..." / "Sign In..." when nobody is logged
+	# in, otherwise the user; either way it opens the login dialog.
+	_login_btn = Button.new()
+	_login_btn.flat = true
+	_login_btn.text = "User: -"
+	_login_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	toolbar.add_child(_login_btn)
+
+	_user_branch_label = Label.new()
+	_user_branch_label.text = _version_suffix().trim_prefix(" | ")
+	toolbar.add_child(_user_branch_label)
 
 	_login_dialog = FxvLoginDialog.new()
 	add_child(_login_dialog)
@@ -357,9 +359,6 @@ func _on_state_changed() -> void:
 	var cache := FxvStateCache.get_instance()
 	var status := cache.get_latest_status()
 	var needs_sign_in := cache.needs_broker_sign_in()
-	_login_btn.visible = needs_sign_in
-	_login_btn.text = "Sign In..."
-
 	if status != null:
 		var behind := ""
 		var is_behind := status.sync_status != null and not status.sync_status.up_to_date
@@ -379,12 +378,8 @@ func _on_state_changed() -> void:
 		var is_logged_in := not status.current_user.is_empty()
 		_branch_btn.text = "Branch: %s" % (status.current_branch if not status.current_branch.is_empty() else "-")
 		_branch_btn.tooltip_text = "Current branch: %s (head: %s). Click to switch branches." % [status.current_branch, rev_str]
-		_user_branch_label.text = "User: %s (%s)%s%s%s" % [status.current_user if is_logged_in else "logged out", rev_str, behind, unpublished, _version_suffix()]
-		if not is_logged_in and not status.is_broker:
-			_login_btn.visible = true
-			_login_btn.text = "Log In..."
-		if needs_sign_in:
-			_user_branch_label.text += " | Broker sign-in required"
+		_user_branch_label.text = "(%s)%s%s%s" % [rev_str, behind, unpublished, _version_suffix()]
+		_update_login_button(status, is_logged_in, needs_sign_in)
 
 	_update_changes_tree()
 	if _tabs.current_tab == 1:
@@ -741,6 +736,28 @@ func _switch_branch(target_branch: String) -> void:
 			_note_auth_failure(res)
 			push_error("[FlexVault] Branch switch failed: " + res.error_message)
 	)
+
+
+## Styles the user part of the status line: an accent "Log In..." when nobody is logged in, a
+## warning "Sign In..." when a broker sign-in expired, otherwise the user as plain text.
+func _update_login_button(status: FxvDto.StatusPayload, is_logged_in: bool, needs_sign_in: bool) -> void:
+	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_login_btn.remove_theme_color_override(n)
+	var color := Color()
+	if needs_sign_in:
+		_login_btn.text = "Sign In..."
+		_login_btn.tooltip_text = "Your FlexVault sign-in expired. Click to sign in again."
+		color = Color(1.0, 0.7, 0.2)
+	elif not is_logged_in and not status.is_broker:
+		_login_btn.text = "Log In..."
+		_login_btn.tooltip_text = "Choose the user your snapshots and publishes are recorded under."
+		color = FxvSetupPanel.accent_color()
+	else:
+		_login_btn.text = "User: %s" % (status.current_user if is_logged_in else "signed in")
+		_login_btn.tooltip_text = "Switch user" if not status.is_broker else "Switch account"
+	if color != Color():
+		for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			_login_btn.add_theme_color_override(n, color)
 
 
 ## Opens the login dialog for this workspace: browser sign-in for broker workspaces, a
