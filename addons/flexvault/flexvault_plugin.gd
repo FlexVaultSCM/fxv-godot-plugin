@@ -3,6 +3,8 @@ extends EditorPlugin
 
 ## FlexVault EditorPlugin entry point for Godot Engine.
 
+const MENU_SWITCH_USER := "FlexVault: Log In / Switch User..."
+
 var _bottom_dock: FxvBottomDock
 var _state_cache: FxvStateCache
 var _auto_refresh_timer: Timer
@@ -81,6 +83,7 @@ func _enter_tree() -> void:
 	add_tool_menu_item("FlexVault: Documentation", Callable(self, "_on_menu_docs"))
 	add_tool_menu_item("FlexVault: Discord Feedback", Callable(self, "_on_menu_discord"))
 	FxvContextMenu.register_actions(self)
+	add_tool_menu_item(MENU_SWITCH_USER, func() -> void: _bottom_dock.open_login_dialog())
 
 	# Auto-refresh timer (polls status every 10 seconds if editor is active)
 	_auto_refresh_timer = Timer.new()
@@ -184,6 +187,7 @@ func _exit_tree() -> void:
 	remove_tool_menu_item("FlexVault: Documentation")
 	remove_tool_menu_item("FlexVault: Discord Feedback")
 	FxvContextMenu.unregister_actions(self)
+	remove_tool_menu_item(MENU_SWITCH_USER)
 
 	if _bottom_dock != null:
 		remove_control_from_bottom_panel(_bottom_dock)
@@ -341,6 +345,8 @@ func _on_periodic_snapshot_timer_timeout() -> void:
 func _on_periodic_fetch_timer_timeout() -> void:
 	if not FxvSettings.is_in_flexvault_repository():
 		return
+	if FxvVersionGuard.is_compatible() == false:
+		return
 
 	var period_seconds := FxvSettings.get_fetch_period_seconds()
 	if period_seconds <= 0.0:
@@ -365,6 +371,10 @@ func _trigger_periodic_fetch() -> void:
 			if payload != null and payload.bytes_downloaded > 0:
 				# Remote metadata was already fetched; skip remote update during subsequent status refresh
 				_state_cache.refresh(true, false)
+		elif _state_cache.note_auth_failure(res) or res.is_client_upgrade_required():
+			# Already reported once (sign-in prompt in the dock, or the upgrade error);
+			# don't repeat it on every fetch period.
+			pass
 		else:
 			push_warning("[FlexVault] Periodic fetch failed (non-fatal): " + res.error_message)
 	)

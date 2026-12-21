@@ -212,6 +212,23 @@ class StatusPayload extends RefCounted:
 	var total_changes: int = 0
 	var unpublished_changes: int = 0
 	var workspace_changes_count: int = 0
+	## `remote.mode`: "local", "s3" or "broker" (empty for older CLI versions).
+	var remote_mode: String = ""
+	var broker_url: String = ""
+	## `auth.state`: "authenticated", "unverified", "missing_token", "expired", "forbidden",
+	## "offline", or empty when the workspace needs no broker sign-in.
+	var auth_state: String = ""
+	var auth_required: bool = false
+
+	var is_broker: bool:
+		get:
+			return remote_mode == "broker"
+
+	## True when a broker workspace has no usable sign-in and the user must sign in again.
+	var needs_broker_login: bool:
+		get:
+			return is_broker and (auth_state == "missing_token" or auth_state == "expired")
+
 	var head_revision_display: String:
 		get:
 			if head_commit == null:
@@ -243,6 +260,15 @@ class StatusPayload extends RefCounted:
 		sp.total_changes = int(counts.get("total", 0))
 		sp.unpublished_changes = int(counts.get("unpublished", 0))
 		sp.workspace_changes_count = int(counts.get("workspace_need_snapshot", 0))
+
+		var remote = d.get("remote", null)
+		if remote is Dictionary:
+			sp.remote_mode = str(remote.get("mode", ""))
+			sp.broker_url = str(remote.get("broker", "")) if remote.get("broker", null) != null else ""
+		var auth = d.get("auth", null)
+		if auth is Dictionary:
+			sp.auth_required = bool(auth.get("required", false))
+			sp.auth_state = str(auth.get("state", ""))
 		return sp
 
 

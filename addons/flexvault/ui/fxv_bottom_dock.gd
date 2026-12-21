@@ -26,8 +26,10 @@ var _spinner_frame: int = 1
 var _branch_btn: MenuButton
 var _branch_menu: PopupMenu
 var _user_branch_label: Label
-var _login_edit: LineEdit
 var _login_btn: Button
+var _login_dialog: FxvLoginDialog
+var _toolbar: HBoxContainer
+var _setup_panel: FxvSetupPanel
 var _terminal_btn: Button
 var _docs_btn: Button
 var _discord_btn: Button
@@ -73,6 +75,7 @@ func _build_ui() -> void:
 
 	# Top Toolbar
 	var toolbar := HBoxContainer.new()
+	_toolbar = toolbar
 	add_child(toolbar)
 
 
@@ -89,18 +92,20 @@ func _build_ui() -> void:
 
 	toolbar.add_spacer(false)
 
+	# The user part of the status line. Reads "Log In..." / "Sign In..." when nobody is logged
+	# in, otherwise the user; either way it opens the login dialog.
+	_login_btn = Button.new()
+	_login_btn.flat = true
+	_login_btn.text = "User: -"
+	_login_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	toolbar.add_child(_login_btn)
+
 	_user_branch_label = Label.new()
-	_user_branch_label.text = "User: -%s" % _version_suffix()
+	_user_branch_label.text = _version_suffix().trim_prefix(" | ")
 	toolbar.add_child(_user_branch_label)
 
-	_login_edit = LineEdit.new()
-	_login_edit.placeholder_text = "Username"
-	_login_edit.custom_minimum_size = Vector2(110, 0)
-	toolbar.add_child(_login_edit)
-
-	_login_btn = Button.new()
-	_login_btn.text = "Log In"
-	toolbar.add_child(_login_btn)
+	_login_dialog = FxvLoginDialog.new()
+	add_child(_login_dialog)
 
 	_spinner = TextureRect.new()
 	_spinner.custom_minimum_size = Vector2(16, 16)
@@ -138,6 +143,11 @@ func _build_ui() -> void:
 	_tabs = TabContainer.new()
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_tabs)
+
+	_setup_panel = FxvSetupPanel.new()
+	_setup_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_setup_panel.visible = false
+	add_child(_setup_panel)
 
 	# 1. Changes Tab
 	_changes_view = VBoxContainer.new()
@@ -305,8 +315,9 @@ func _connect_signals() -> void:
 	_terminal_btn.pressed.connect(func(): FxvSettings.open_workspace_in_terminal())
 	_docs_btn.pressed.connect(func(): OS.shell_open(FxvSettings.DOCS_URL))
 	_discord_btn.pressed.connect(func(): OS.shell_open(FxvSettings.DISCORD_URL))
-	_login_btn.pressed.connect(_on_login_pressed)
-	_login_edit.text_submitted.connect(func(_text: String): _on_login_pressed())
+	_login_btn.pressed.connect(open_login_dialog)
+	_login_dialog.logged_in.connect(_on_logged_in)
+	_setup_panel.workspace_created.connect(_on_workspace_created)
 
 	var cache := FxvStateCache.get_instance()
 	cache.state_changed.connect(_on_state_changed)
@@ -332,10 +343,22 @@ func _on_tab_changed(tab_idx: int) -> void:
 	if tab_idx == 1: # History tab
 		_load_history(false)
 
+## Swaps between the setup panel (project not in a workspace) and the normal dock.
+func _update_view_mode() -> void:
+	var in_workspace := FxvSettings.is_in_flexvault_repository()
+	var show_setup := not in_workspace
+	var was_setup := _setup_panel.visible
+	_setup_panel.visible = show_setup
+	_toolbar.visible = not show_setup
+	_tabs.visible = not show_setup
+	if show_setup and not was_setup:
+		_setup_panel.activate()
+
 func _on_state_changed() -> void:
+	_update_view_mode()
 	var cache := FxvStateCache.get_instance()
 	var status := cache.get_latest_status()
-
+	var needs_sign_in := cache.needs_broker_sign_in()
 	if status != null:
 		var behind := ""
 		var is_behind := status.sync_status != null and not status.sync_status.up_to_date
@@ -355,9 +378,8 @@ func _on_state_changed() -> void:
 		var is_logged_in := not status.current_user.is_empty()
 		_branch_btn.text = "Branch: %s" % (status.current_branch if not status.current_branch.is_empty() else "-")
 		_branch_btn.tooltip_text = "Current branch: %s (head: %s). Click to switch branches." % [status.current_branch, rev_str]
-		_user_branch_label.text = "User: %s (%s)%s%s%s" % [status.current_user if is_logged_in else "logged out", rev_str, behind, unpublished, _version_suffix()]
-		_login_edit.visible = not is_logged_in
-		_login_btn.visible = not is_logged_in
+		_user_branch_label.text = "(%s)%s%s%s" % [rev_str, behind, unpublished, _version_suffix()]
+		_update_login_button(status, is_logged_in, needs_sign_in)
 
 	_update_changes_tree()
 	if _tabs.current_tab == 1:
@@ -627,6 +649,7 @@ func _on_publish_pressed() -> void:
 			else:
 				var publish_reason := publish_res.error_message if not publish_res.error_message.is_empty() else "unknown error"
 				_status_label.text = "Publish failed: %s" % publish_reason
+				_note_auth_failure(publish_res)
 				push_error("[FlexVault] Publish failed: " + publish_res.error_message)
 		)
 	)
@@ -650,6 +673,7 @@ func _on_sync_pressed() -> void:
 		else:
 			var reason := res.error_message if not res.error_message.is_empty() else "unknown error"
 			_status_label.text = "Sync failed: %s" % reason
+			_note_auth_failure(res)
 			push_error("[FlexVault] Sync failed: " + res.error_message)
 	)
 
@@ -709,28 +733,59 @@ func _switch_branch(target_branch: String) -> void:
 		else:
 			var reason := res.error_message if not res.error_message.is_empty() else "unknown error"
 			_status_label.text = "Branch switch failed: %s" % reason
+			_note_auth_failure(res)
 			push_error("[FlexVault] Branch switch failed: " + res.error_message)
 	)
 
 
-func _on_login_pressed() -> void:
-	var username := _login_edit.text.strip_edges()
-	if username.is_empty():
-		_status_label.text = "Enter a username to log in."
-		return
-	_status_label.text = "Logging in as '%s'..." % username
-	_set_busy(true)
-	FxvRunner.login_async(username, func(res: FxvRunner.FxvResult) -> void:
-		_set_busy(false)
-		if res.success:
-			_login_edit.text = ""
-			_status_label.text = "Logged in as '%s'." % username
-			request_refresh.emit()
-		else:
-			var reason := res.error_message if not res.error_message.is_empty() else "unknown error"
-			_status_label.text = "Login failed: %s" % reason
-			push_error("[FlexVault] Login failed: " + res.error_message)
-	)
+## Styles the user part of the status line: an accent "Log In..." when nobody is logged in, a
+## warning "Sign In..." when a broker sign-in expired, otherwise the user as plain text.
+func _update_login_button(status: FxvDto.StatusPayload, is_logged_in: bool, needs_sign_in: bool) -> void:
+	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_login_btn.remove_theme_color_override(n)
+	var color := Color()
+	if needs_sign_in:
+		_login_btn.text = "Sign In..."
+		_login_btn.tooltip_text = "Your FlexVault sign-in expired. Click to sign in again."
+		color = Color(1.0, 0.7, 0.2)
+	elif not is_logged_in and not status.is_broker:
+		_login_btn.text = "Log In..."
+		_login_btn.tooltip_text = "Choose the user your snapshots and publishes are recorded under."
+		color = FxvSetupPanel.accent_color()
+	else:
+		_login_btn.text = "User: %s" % (status.current_user if is_logged_in else "signed in")
+		_login_btn.tooltip_text = "Switch user" if not status.is_broker else "Switch account"
+	if color != Color():
+		for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			_login_btn.add_theme_color_override(n, color)
+
+
+## Opens the login dialog for this workspace: browser sign-in for broker workspaces, a
+## repository user otherwise. Also used by the Switch User menu item.
+func open_login_dialog() -> void:
+	var status := FxvStateCache.get_instance().get_latest_status()
+	var is_broker := status != null and status.is_broker
+	var current := status.current_user if status != null else ""
+	_login_dialog.open(is_broker, "" if is_broker else current)
+
+
+func _on_logged_in() -> void:
+	_status_label.text = "Logged in."
+	request_refresh.emit()
+
+## Records an exit-95 failure so the Sign In button appears, and says so in the status line.
+func _note_auth_failure(res: FxvRunner.FxvResult) -> void:
+	if FxvStateCache.get_instance().note_auth_failure(res):
+		_status_label.text = "Broker sign-in required. Click Sign In..., then try again."
+
+func _on_workspace_created() -> void:
+	if FxvRunner.ensure_version_checked():
+		FxvRunner.register_integration_async()
+	_status_label.text = "Workspace created."
+	_on_state_changed()
+	request_refresh.emit()
+	_load_history()
+	EditorInterface.get_resource_filesystem().scan()
 
 func _on_revert_pressed() -> void:
 	var paths := _get_selected_paths()
@@ -1079,5 +1134,6 @@ func _on_goto_pressed() -> void:
 		else:
 			var reason := res.error_message if not res.error_message.is_empty() else "unknown error"
 			_status_label.text = "Goto failed: %s" % reason
+			_note_auth_failure(res)
 			push_error("[FlexVault] Goto revision failed: " + res.error_message)
 	)
