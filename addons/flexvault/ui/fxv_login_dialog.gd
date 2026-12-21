@@ -21,6 +21,10 @@ var _error_label: Label
 var _busy_label: Label
 var _action_btn: Button
 
+## Width of the dialog's content. Wrapping labels need a fixed width: without one their
+## minimum height is computed as if one character fit per line, and the dialog fills the screen.
+const CONTENT_WIDTH := 380
+
 
 func _init() -> void:
 	title = "FlexVault Log In"
@@ -29,12 +33,13 @@ func _init() -> void:
 	canceled.connect(func() -> void: _op_id += 1)
 
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(380, 0)
+	box.custom_minimum_size = Vector2(CONTENT_WIDTH, 0)
 	box.add_theme_constant_override("separation", 8)
 	add_child(box)
 
 	_intro = Label.new()
 	_intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_intro.custom_minimum_size = Vector2(CONTENT_WIDTH, 0)
 	box.add_child(_intro)
 
 	_name_row = HBoxContainer.new()
@@ -51,11 +56,13 @@ func _init() -> void:
 
 	_users_label = Label.new()
 	_users_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_users_label.custom_minimum_size = Vector2(CONTENT_WIDTH, 0)
 	_users_label.modulate = Color(1, 1, 1, 0.6)
 	box.add_child(_users_label)
 
 	_error_label = Label.new()
 	_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_error_label.custom_minimum_size = Vector2(CONTENT_WIDTH, 0)
 	_error_label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.4))
 	_error_label.visible = false
 	box.add_child(_error_label)
@@ -103,7 +110,9 @@ func open(is_broker: bool, current_user: String) -> void:
 			if _name_edit.text.is_empty():
 				_name_edit.text = suggest_username(_users, _current_user, _os_username())
 			_update_action()
+			_fit()
 		)
+	reset_size()
 	popup_centered()
 	if not is_broker:
 		_name_edit.grab_focus()
@@ -211,6 +220,16 @@ func _finish(res: FxvRunner.FxvResult, failure: String) -> void:
 func _set_error(text: String) -> void:
 	_error_label.text = text
 	_error_label.visible = not text.is_empty()
+	_fit()
+
+
+## Shrinks or grows the dialog to its content after a label changes, keeping it centered.
+func _fit() -> void:
+	if not visible:
+		return
+	var center := position + size / 2
+	reset_size()
+	position = center - size / 2
 
 
 func _set_busy(text: String) -> void:
