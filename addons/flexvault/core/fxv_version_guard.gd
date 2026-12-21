@@ -173,7 +173,11 @@ static func get_plugin_version() -> String:
 	return _cached_plugin_version
 
 
+## Stable channel: GitHub's latest alias skips prereleases, so this only sees promoted releases.
 const REMOTE_VERSION_JSON_URL := "https://github.com/FlexVaultSCM/fxv-godot-plugin/releases/latest/download/version.json"
+## Beta channel: newest releases first, prereleases included.
+const RELEASES_API_URL := "https://api.github.com/repos/FlexVaultSCM/fxv-godot-plugin/releases?per_page=10"
+const RELEASE_DOWNLOAD_BASE_URL := "https://github.com/FlexVaultSCM/fxv-godot-plugin/releases/download/"
 static var _available_update_version: String = ""
 static var _available_update_cli_range: String = ""
 static var _has_checked_update: bool = false
@@ -192,6 +196,29 @@ static func get_available_update_cli_range() -> String:
 
 static func set_plugin_version_override(ver: String) -> void:
 	_cached_plugin_version = ver
+
+## Picks the tag of the newest published release (prerelease or not) from a GitHub
+## releases API response, by semver rather than list order. Empty if none parse.
+static func pick_newest_release_tag(json_text: String) -> String:
+	var parsed = JSON.parse_string(json_text)
+	if not (parsed is Array):
+		return ""
+	var best_tag := ""
+	var best: SemVer = null
+	for entry in parsed:
+		if not (entry is Dictionary) or bool(entry.get("draft", false)):
+			continue
+		var tag := str(entry.get("tag_name", ""))
+		var ver := parse_semver(tag)
+		if ver == null:
+			continue
+		if best == null or best.is_less_than(ver):
+			best = ver
+			best_tag = tag
+	return best_tag
+
+static func release_manifest_url(tag: String) -> String:
+	return RELEASE_DOWNLOAD_BASE_URL + tag.uri_encode() + "/version.json"
 
 ## Evaluates a remote version.json manifest.
 ## If local_cli_version is omitted, falls back to the cached CLI version from get_last_version_string().

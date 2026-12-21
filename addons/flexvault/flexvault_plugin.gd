@@ -158,6 +158,32 @@ func _check_remote_plugin_update() -> void:
 
 	FxvVersionGuard._has_checked_update = true
 
+	if FxvSettings.get_update_channel() == FxvSettings.UPDATE_CHANNEL_BETA:
+		_resolve_beta_manifest_then_check()
+	else:
+		_fetch_update_manifest(FxvVersionGuard.REMOTE_VERSION_JSON_URL)
+
+## Beta channel: list recent releases (prereleases included), then read the newest one's manifest.
+func _resolve_beta_manifest_then_check() -> void:
+	var http := HTTPRequest.new()
+	http.timeout = 10.0
+	_update_http = http
+	add_child(http)
+	http.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+		_update_http = null
+		http.queue_free()
+		if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+			return
+		var tag := FxvVersionGuard.pick_newest_release_tag(body.get_string_from_utf8())
+		if not tag.is_empty() and is_inside_tree():
+			_fetch_update_manifest(FxvVersionGuard.release_manifest_url(tag))
+	)
+	var err := http.request(FxvVersionGuard.RELEASES_API_URL, ["Accept: application/vnd.github+json"])
+	if err != OK:
+		_update_http = null
+		http.queue_free()
+
+func _fetch_update_manifest(url: String) -> void:
 	var http := HTTPRequest.new()
 	http.timeout = 10.0
 	_update_http = http
@@ -175,7 +201,7 @@ func _check_remote_plugin_update() -> void:
 					_bottom_dock._on_state_changed()
 		http.queue_free()
 	)
-	var err := http.request(FxvVersionGuard.REMOTE_VERSION_JSON_URL)
+	var err := http.request(url)
 	if err != OK:
 		_update_http = null
 		http.queue_free()

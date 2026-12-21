@@ -36,8 +36,19 @@ class TestFxvCliIntegration(unittest.TestCase):
         self.assertIn("fxv", res.stdout)
         version_part = res.stdout.strip().split()[1]
         major, minor, patch = [int(p) for p in version_part.split(".")]
-        self.assertGreaterEqual((major, minor, patch), (0, 11, 0))
-        self.assertLess((major, minor, patch), (0, 14, 0))
+        min_ver, max_ver = _supported_range()
+        self.assertGreaterEqual((major, minor, patch), min_ver)
+        self.assertLess((major, minor, patch), max_ver)
+
+
+def _supported_range():
+    """Reads the supported CLI range from fxv_version_guard.gd so this test tracks it."""
+    import re
+    path = os.path.join(os.path.dirname(__file__), "..", "addons", "flexvault", "core", "fxv_version_guard.gd")
+    with open(path, encoding="utf-8") as f:
+        consts = dict(re.findall(r"const (M(?:IN|AX)_(?:MAJOR|MINOR|PATCH)): int = (\d+)", f.read()))
+    pick = lambda p: tuple(int(consts[f"{p}_{k}"]) for k in ("MAJOR", "MINOR", "PATCH"))
+    return pick("MIN"), pick("MAX")
 
 if __name__ == "__main__":
     unittest.main()
