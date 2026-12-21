@@ -15,6 +15,7 @@ const MENU_DIFF: String = "FlexVault: Diff Selection Against Base"
 const MENU_RESOLVE_MINE: String = "FlexVault: Resolve Selection (Mine)"
 const MENU_RESOLVE_THEIRS: String = "FlexVault: Resolve Selection (Theirs)"
 const MENU_IGNORE: String = "FlexVault: Ignore Selection (.fxvignore)"
+const MENU_WHO_EDITS: String = "FlexVault: Who Else Is Editing Selection?"
 
 static var _confirm_dialog: ConfirmationDialog = null
 
@@ -25,6 +26,7 @@ static func register_actions(plugin: EditorPlugin) -> void:
 	plugin.add_tool_menu_item(MENU_RESOLVE_MINE, Callable(FxvContextMenu, "_on_resolve").bind("mine"))
 	plugin.add_tool_menu_item(MENU_RESOLVE_THEIRS, Callable(FxvContextMenu, "_on_resolve").bind("theirs"))
 	plugin.add_tool_menu_item(MENU_IGNORE, Callable(FxvContextMenu, "_on_ignore"))
+	plugin.add_tool_menu_item(MENU_WHO_EDITS, Callable(FxvContextMenu, "_on_who_edits"))
 
 
 static func unregister_actions(plugin: EditorPlugin) -> void:
@@ -33,9 +35,13 @@ static func unregister_actions(plugin: EditorPlugin) -> void:
 	plugin.remove_tool_menu_item(MENU_RESOLVE_MINE)
 	plugin.remove_tool_menu_item(MENU_RESOLVE_THEIRS)
 	plugin.remove_tool_menu_item(MENU_IGNORE)
+	plugin.remove_tool_menu_item(MENU_WHO_EDITS)
 	if _confirm_dialog != null:
 		_confirm_dialog.queue_free()
 		_confirm_dialog = null
+	if _info_dialog != null and is_instance_valid(_info_dialog):
+		_info_dialog.queue_free()
+	_info_dialog = null
 
 
 static func _get_selected_repo_paths() -> Array:
@@ -118,6 +124,53 @@ static func _on_resolve(mode: String) -> void:
 					push_error("[FlexVault] Resolve failed: " + res.error_message)
 			)
 	)
+
+
+## Asks the server (not the cached state) who else is editing the selected files or folders.
+static func _on_who_edits() -> void:
+	if not FxvSettings.is_in_flexvault_repository():
+		return
+	var paths := _get_selected_repo_paths()
+	if paths.is_empty():
+		push_warning("[FlexVault] Select one or more files or folders in the FileSystem dock first.")
+		return
+	FxvRunner.edits_async(paths, false, func(res: FxvRunner.FxvResult) -> void:
+		if not res.success:
+			push_error("[FlexVault] Could not check who is editing: " + res.error_message)
+			return
+		var payload := res.data as FxvDto.EditsPayload
+		_show_info(format_who_edits(paths, payload))
+		if payload != null:
+			FxvEditState.get_instance().refresh()
+	)
+
+
+## Text for the "Who else is editing" dialog.
+static func format_who_edits(paths: Array, payload: FxvDto.EditsPayload) -> String:
+	if payload == null or not payload.shared:
+		return "This workspace does not share edit state with others (local-only, or the server does not support it yet), so FlexVault cannot tell who else is editing."
+	if payload.entries.is_empty():
+		return "Nobody else has snapshotted edits to %s." % (paths[0] if paths.size() == 1 else "the %d selected items" % paths.size())
+	var lines: Array = []
+	for e in payload.entries:
+		var target := e.path if not e.path.is_empty() else "(workspace root)"
+		var what := e.change if not e.change.is_empty() else "edited"
+		if e.kind == "below" and e.files > 0:
+			what = "%d file%s changed inside" % [e.files, "" if e.files == 1 else "s"]
+		lines.append("%s: %s by %s%s" % [target, what, e.describe(), " (stale)" if e.workspace_stale else ""])
+	return "Edits by other workspaces:\n\n" + "\n".join(lines)
+
+
+static var _info_dialog: AcceptDialog = null
+
+
+static func _show_info(message: String) -> void:
+	if _info_dialog == null or not is_instance_valid(_info_dialog):
+		_info_dialog = AcceptDialog.new()
+		_info_dialog.title = "FlexVault"
+		EditorInterface.get_base_control().add_child(_info_dialog)
+	_info_dialog.dialog_text = message
+	_info_dialog.popup_centered()
 
 
 static func _on_ignore() -> void:

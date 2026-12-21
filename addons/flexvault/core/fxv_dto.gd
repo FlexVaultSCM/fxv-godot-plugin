@@ -388,6 +388,70 @@ class BranchListPayload extends RefCounted:
 		return blp
 
 
+## One entry of `fxv edits`: another workspace's unpublished edit at, covering, or below `path`.
+class EditEntry extends RefCounted:
+	var path: String = ""
+	var kind: String = ""
+	var change: String = ""
+	var files: int = 0
+	var user: String = ""
+	var workspace_id: String = ""
+	var workspace_name: String = ""
+	var branch: String = ""
+	var workspace_stale: bool = false
+	var revision_time_msec: int = 0
+
+	static func from_dict(d: Dictionary) -> EditEntry:
+		var e := EditEntry.new()
+		e.path = str(d.get("path", ""))
+		e.kind = str(d.get("kind", ""))
+		e.change = str(d.get("change", ""))
+		e.files = int(d.get("files", 0))
+		e.user = str(d.get("user", "")) if d.get("user") != null else ""
+		e.workspace_id = str(d.get("workspace_id", ""))
+		e.workspace_name = str(d.get("workspace_name", "")) if d.get("workspace_name") != null else ""
+		e.branch = str(d.get("branch", "")) if d.get("branch") != null else ""
+		e.workspace_stale = bool(d.get("workspace_stale", false))
+		e.revision_time_msec = int(d.get("revision_time_millis_since_epoch_utc", 0))
+		return e
+
+	## "alex (laptop, branch main)" style label for messages.
+	func describe() -> String:
+		var who := user if not user.is_empty() else "someone"
+		var where: Array = []
+		if not workspace_name.is_empty():
+			where.append(workspace_name)
+		if not branch.is_empty():
+			where.append("branch " + branch)
+		return who if where.is_empty() else "%s (%s)" % [who, ", ".join(where)]
+
+
+## Payload of `fxv edits` (message kind "edits"). `shared` is false when the workspace has no
+## shared edit state (local-only, or a remote that does not support it yet).
+class EditsPayload extends RefCounted:
+	var shared: bool = false
+	var entries: Array[EditEntry] = []
+
+	static func from_dict(d: Dictionary) -> EditsPayload:
+		var p := EditsPayload.new()
+		p.shared = bool(d.get("shared", false))
+		var seen := {}
+		for pat in d.get("patterns", []):
+			if not (pat is Dictionary):
+				continue
+			for raw in pat.get("edits", []):
+				if not (raw is Dictionary):
+					continue
+				var e := EditEntry.from_dict(raw)
+				# The same edit can match several patterns; keep one copy.
+				var key := "%s|%s|%s" % [e.path, e.workspace_id, e.kind]
+				if seen.has(key):
+					continue
+				seen[key] = true
+				p.entries.append(e)
+		return p
+
+
 class FetchPayload extends RefCounted:
 	var bytes_downloaded: int = 0
 	var repaired_files: Array[String] = []

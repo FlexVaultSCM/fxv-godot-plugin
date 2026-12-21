@@ -28,6 +28,7 @@ var _branch_menu: PopupMenu
 var _user_branch_label: Label
 var _login_btn: Button
 var _login_dialog: FxvLoginDialog
+var _edits_btn: Button
 var _toolbar: HBoxContainer
 var _setup_panel: FxvSetupPanel
 var _terminal_btn: Button
@@ -106,6 +107,14 @@ func _build_ui() -> void:
 
 	_login_dialog = FxvLoginDialog.new()
 	add_child(_login_dialog)
+
+	# Shown when other workspaces are editing files in this project. Advisory only.
+	_edits_btn = Button.new()
+	_edits_btn.flat = true
+	_edits_btn.visible = false
+	_edits_btn.add_theme_color_override("font_color", Color(1.0, 0.7, 0.2))
+	_edits_btn.pressed.connect(_on_edits_pressed)
+	toolbar.add_child(_edits_btn)
 
 	_spinner = TextureRect.new()
 	_spinner.custom_minimum_size = Vector2(16, 16)
@@ -321,6 +330,7 @@ func _connect_signals() -> void:
 
 	var cache := FxvStateCache.get_instance()
 	cache.state_changed.connect(_on_state_changed)
+	FxvEditState.get_instance().edits_changed.connect(_on_edits_changed)
 
 ## " | fxv <cli version> / plugin <plugin version> (beta)", omitting either half that isn't known yet
 ## (CLI version check hasn't completed, or plugin.cfg couldn't be read).
@@ -423,6 +433,13 @@ func _update_changes_tree() -> void:
 
 		if f.conflict_state != null:
 			item.set_tooltip_text(1, f.conflict_state.description)
+
+		# You and another workspace both changed this file: the likeliest future conflict.
+		var others := FxvEditState.get_instance().get_editors(f.path)
+		if not others.is_empty():
+			item.set_text(1, status_text + " (also edited elsewhere)")
+			item.set_custom_color(1, Color(1.0, 0.7, 0.2))
+			item.set_tooltip_text(1, "Also being edited by %s." % FxvEditState.describe_editors(others))
 
 		if previously_selected.has(f.path):
 			item.select(0)
@@ -1137,3 +1154,29 @@ func _on_goto_pressed() -> void:
 			_note_auth_failure(res)
 			push_error("[FlexVault] Goto revision failed: " + res.error_message)
 	)
+
+
+func _on_edits_changed() -> void:
+	var state := FxvEditState.get_instance()
+	var paths := state.get_edited_paths()
+	_edits_btn.visible = not paths.is_empty()
+	if paths.is_empty():
+		return
+	var mine := 0
+	for f in FxvStateCache.get_instance().get_changed_files():
+		if not state.get_editors(f.path).is_empty():
+			mine += 1
+	_edits_btn.text = "%d file%s edited elsewhere" % [paths.size(), "" if paths.size() == 1 else "s"]
+	if mine > 0:
+		_edits_btn.text += " (%d you changed too)" % mine
+	var lines: Array = []
+	for p in paths.slice(0, 20):
+		lines.append("%s: %s" % [p, FxvEditState.describe_editors(state.get_editors(p))])
+	if paths.size() > 20:
+		lines.append("... and %d more" % (paths.size() - 20))
+	_edits_btn.tooltip_text = "Files other workspaces are editing (from their snapshots):\n" + "\n".join(lines)
+	_update_changes_tree()
+
+
+func _on_edits_pressed() -> void:
+	print("[FlexVault] " + _edits_btn.tooltip_text)
