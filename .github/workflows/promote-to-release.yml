@@ -34,8 +34,9 @@ jobs:
             TAG="$INPUT_TAG"
             [[ "$TAG" != v* ]] && TAG="v$TAG"
           else
-            TAG=$(gh release list --repo "$REPO" --exclude-drafts --json tagName,isPrerelease \
-              --jq '[.[] | select(.isPrerelease)][0].tagName // empty')
+            # Highest version among prereleases, not the most recently created one.
+            TAG=$(gh release list --repo "$REPO" --exclude-drafts --limit 100 --json tagName,isPrerelease \
+              --jq '.[] | select(.isPrerelease) | .tagName' | sort -V | tail -n1)
           fi
 
           if [ -z "$TAG" ]; then
@@ -48,21 +49,30 @@ jobs:
             exit 1
           fi
 
+          # Refuse to move releases/latest backwards to an older version than the current GA.
+          PREV_GA_TAG=$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 100 \
+            --json tagName --jq '.[].tagName' | sort -V | tail -n1)
+          if [ -n "$PREV_GA_TAG" ] && [ "$PREV_GA_TAG" != "$TAG" ] && \
+             [ "$(printf '%s\n%s\n' "$PREV_GA_TAG" "$TAG" | sort -V | tail -n1)" != "$TAG" ]; then
+            echo "Error: $TAG is older than the current GA release $PREV_GA_TAG."
+            exit 1
+          fi
+
+          echo "Promoting $TAG (previous GA: ${PREV_GA_TAG:-none})"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prev_ga=$PREV_GA_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Collect release notes since the previous GA
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ steps.resolve.outputs.tag }}
+          PREV_GA_TAG: ${{ steps.resolve.outputs.prev_ga }}
         run: |
-          PREV_GA_TAG=$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases \
-            --json tagName --jq '.[0].tagName // empty')
-          echo "Target tag: $TAG, previous GA tag: $PREV_GA_TAG"
 
           TAGS="$TAG"
           if [ -n "$PREV_GA_TAG" ] && [ "$PREV_GA_TAG" != "$TAG" ]; then
-            COLLECTED=$(git tag --sort=creatordate | awk -v prev="$PREV_GA_TAG" -v curr="$TAG" '
+            COLLECTED=$(git tag --sort=v:refname | awk -v prev="$PREV_GA_TAG" -v curr="$TAG" '
               $0 == prev { found=1; next }
               found { print; if ($0 == curr) exit }
             ')

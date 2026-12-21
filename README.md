@@ -14,7 +14,7 @@ Godot Engine 4.x Editor Version Control plugin for [FlexVault](https://fxv.dev).
 ## Installation
 
 ### Option 1: Release Archive
-1. Download the latest release `.zip` (`fxv-godot-plugin.zip`) from [GitHub Releases](https://github.com/FlexVaultSCM/fxv-godot-plugin/releases). Releases marked *Pre-release* are betas; pick the one marked *Latest* for the stable build.
+1. Download `fxv-godot-plugin.zip` from the [latest stable release](https://github.com/FlexVaultSCM/fxv-godot-plugin/releases/latest). Releases marked *Pre-release* on the [releases page](https://github.com/FlexVaultSCM/fxv-godot-plugin/releases) are betas.
 2. Extract the `addons/flexvault/` folder into your Godot project's root `addons/` directory:
    ```text
    res://
