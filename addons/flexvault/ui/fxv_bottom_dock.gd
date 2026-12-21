@@ -26,9 +26,8 @@ var _spinner_frame: int = 1
 var _branch_btn: MenuButton
 var _branch_menu: PopupMenu
 var _user_branch_label: Label
-var _login_edit: LineEdit
 var _login_btn: Button
-var _sign_in_btn: Button
+var _login_dialog: FxvLoginDialog
 var _toolbar: HBoxContainer
 var _setup_panel: FxvSetupPanel
 var _terminal_btn: Button
@@ -97,21 +96,14 @@ func _build_ui() -> void:
 	_user_branch_label.text = "User: -%s" % _version_suffix()
 	toolbar.add_child(_user_branch_label)
 
-	_login_edit = LineEdit.new()
-	_login_edit.placeholder_text = "Username"
-	_login_edit.custom_minimum_size = Vector2(110, 0)
-	toolbar.add_child(_login_edit)
-
-	_login_btn = Button.new()
-	_login_btn.text = "Log In"
+	# Shown only while nobody is logged in (or a broker sign-in expired); opens the login dialog.
+	_login_btn = FxvSetupPanel.make_primary_button("Log In...")
+	_login_btn.custom_minimum_size = Vector2(0, 0)
+	_login_btn.visible = false
 	toolbar.add_child(_login_btn)
 
-	# Broker workspaces sign in through the browser instead of with a username.
-	_sign_in_btn = Button.new()
-	_sign_in_btn.text = "Sign In"
-	_sign_in_btn.tooltip_text = "Sign in to your FlexVault server in the browser."
-	_sign_in_btn.visible = false
-	toolbar.add_child(_sign_in_btn)
+	_login_dialog = FxvLoginDialog.new()
+	add_child(_login_dialog)
 
 	_spinner = TextureRect.new()
 	_spinner.custom_minimum_size = Vector2(16, 16)
@@ -321,9 +313,8 @@ func _connect_signals() -> void:
 	_terminal_btn.pressed.connect(func(): FxvSettings.open_workspace_in_terminal())
 	_docs_btn.pressed.connect(func(): OS.shell_open(FxvSettings.DOCS_URL))
 	_discord_btn.pressed.connect(func(): OS.shell_open(FxvSettings.DISCORD_URL))
-	_login_btn.pressed.connect(_on_login_pressed)
-	_login_edit.text_submitted.connect(func(_text: String): _on_login_pressed())
-	_sign_in_btn.pressed.connect(_on_sign_in_pressed)
+	_login_btn.pressed.connect(open_login_dialog)
+	_login_dialog.logged_in.connect(_on_logged_in)
 	_setup_panel.workspace_created.connect(_on_workspace_created)
 
 	var cache := FxvStateCache.get_instance()
@@ -366,7 +357,8 @@ func _on_state_changed() -> void:
 	var cache := FxvStateCache.get_instance()
 	var status := cache.get_latest_status()
 	var needs_sign_in := cache.needs_broker_sign_in()
-	_sign_in_btn.visible = needs_sign_in
+	_login_btn.visible = needs_sign_in
+	_login_btn.text = "Sign In..."
 
 	if status != null:
 		var behind := ""
@@ -388,11 +380,9 @@ func _on_state_changed() -> void:
 		_branch_btn.text = "Branch: %s" % (status.current_branch if not status.current_branch.is_empty() else "-")
 		_branch_btn.tooltip_text = "Current branch: %s (head: %s). Click to switch branches." % [status.current_branch, rev_str]
 		_user_branch_label.text = "User: %s (%s)%s%s%s" % [status.current_user if is_logged_in else "logged out", rev_str, behind, unpublished, _version_suffix()]
-		# Username login only applies to local and S3 workspaces; broker workspaces use the
-		# Sign In button above.
-		var show_username_login := not is_logged_in and not status.is_broker
-		_login_edit.visible = show_username_login
-		_login_btn.visible = show_username_login
+		if not is_logged_in and not status.is_broker:
+			_login_btn.visible = true
+			_login_btn.text = "Log In..."
 		if needs_sign_in:
 			_user_branch_label.text += " | Broker sign-in required"
 
@@ -500,7 +490,6 @@ func _set_busy(busy: bool) -> void:
 	_resolve_theirs_btn.disabled = busy
 	_history_refresh_btn.disabled = busy
 	_login_btn.disabled = busy
-	_sign_in_btn.disabled = busy
 	_update_selection_dependent_buttons()
 	_update_history_details_buttons()
 	_spinner.visible = busy
@@ -754,44 +743,23 @@ func _switch_branch(target_branch: String) -> void:
 	)
 
 
-func _on_login_pressed() -> void:
-	var username := _login_edit.text.strip_edges()
-	if username.is_empty():
-		_status_label.text = "Enter a username to log in."
-		return
-	_status_label.text = "Logging in as '%s'..." % username
-	_set_busy(true)
-	FxvRunner.login_async(username, func(res: FxvRunner.FxvResult) -> void:
-		_set_busy(false)
-		if res.success:
-			_login_edit.text = ""
-			_status_label.text = "Logged in as '%s'." % username
-			request_refresh.emit()
-		else:
-			var reason := res.error_message if not res.error_message.is_empty() else "unknown error"
-			_status_label.text = "Login failed: %s" % reason
-			push_error("[FlexVault] Login failed: " + res.error_message)
-	)
+## Opens the login dialog for this workspace: browser sign-in for broker workspaces, a
+## repository user otherwise. Also used by the Switch User menu item.
+func open_login_dialog() -> void:
+	var status := FxvStateCache.get_instance().get_latest_status()
+	var is_broker := status != null and status.is_broker
+	var current := status.current_user if status != null else ""
+	_login_dialog.open(is_broker, "" if is_broker else current)
+
+
+func _on_logged_in() -> void:
+	_status_label.text = "Logged in."
+	request_refresh.emit()
 
 ## Records an exit-95 failure so the Sign In button appears, and says so in the status line.
 func _note_auth_failure(res: FxvRunner.FxvResult) -> void:
 	if FxvStateCache.get_instance().note_auth_failure(res):
-		_status_label.text = "Broker sign-in required. Click Sign In, then try again."
-
-func _on_sign_in_pressed() -> void:
-	_status_label.text = "Finish signing in in your browser..."
-	_set_busy(true)
-	FxvRunner.broker_login_async(func(res: FxvRunner.FxvResult) -> void:
-		_set_busy(false)
-		if res.success:
-			FxvStateCache.get_instance().clear_broker_sign_in()
-			_status_label.text = "Signed in."
-			request_refresh.emit()
-		else:
-			var reason := res.error_message if not res.error_message.is_empty() else "unknown error"
-			_status_label.text = "Sign-in failed: %s" % reason
-			push_error("[FlexVault] Broker sign-in failed: " + res.error_message)
-	)
+		_status_label.text = "Broker sign-in required. Click Sign In..., then try again."
 
 func _on_workspace_created() -> void:
 	if FxvRunner.ensure_version_checked():

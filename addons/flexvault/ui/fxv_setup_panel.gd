@@ -338,11 +338,16 @@ func _indented(control: Control) -> HBoxContainer:
 
 
 func _primary_button(text: String) -> Button:
+	return make_primary_button(text)
+
+
+## An accent-colored button for the main action of a page or dialog.
+static func make_primary_button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.custom_minimum_size = Vector2(0, 30)
-	var accent := _accent_color()
+	var accent := accent_color()
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var sb := StyleBoxFlat.new()
 		match state:
@@ -359,11 +364,11 @@ func _primary_button(text: String) -> Button:
 	return b
 
 
-func _editor_theme() -> Theme:
+static func _editor_theme() -> Theme:
 	return EditorInterface.get_editor_theme() if Engine.is_editor_hint() else null
 
 
-func _accent_color() -> Color:
+static func accent_color() -> Color:
 	var t := _editor_theme()
 	if t != null and t.has_color("accent_color", "Editor"):
 		return t.get_color("accent_color", "Editor")

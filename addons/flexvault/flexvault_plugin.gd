@@ -3,6 +3,8 @@ extends EditorPlugin
 
 ## FlexVault EditorPlugin entry point for Godot Engine.
 
+const MENU_SWITCH_USER := "FlexVault: Log In / Switch User..."
+
 var _bottom_dock: FxvBottomDock
 var _state_cache: FxvStateCache
 var _auto_refresh_timer: Timer
@@ -81,6 +83,7 @@ func _enter_tree() -> void:
 	add_tool_menu_item("FlexVault: Documentation", Callable(self, "_on_menu_docs"))
 	add_tool_menu_item("FlexVault: Discord Feedback", Callable(self, "_on_menu_discord"))
 	FxvContextMenu.register_actions(self)
+	add_tool_menu_item(MENU_SWITCH_USER, func() -> void: _bottom_dock.open_login_dialog())
 
 	# Auto-refresh timer (polls status every 10 seconds if editor is active)
 	_auto_refresh_timer = Timer.new()
@@ -184,6 +187,7 @@ func _exit_tree() -> void:
 	remove_tool_menu_item("FlexVault: Documentation")
 	remove_tool_menu_item("FlexVault: Discord Feedback")
 	FxvContextMenu.unregister_actions(self)
+	remove_tool_menu_item(MENU_SWITCH_USER)
 
 	if _bottom_dock != null:
 		remove_control_from_bottom_panel(_bottom_dock)

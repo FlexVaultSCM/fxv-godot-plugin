@@ -488,6 +488,30 @@ static func login_async(username: String, callback: Callable) -> void:
 	run_command_async(["login", username], callback)
 
 
+## `fxv user list`: res.data becomes {"users": active usernames, "current": the user this
+## workspace is logged in as, or ""}.
+static func user_list_async(callback: Callable) -> void:
+	run_command_async(["user", "list"], func(res: FxvResult) -> void:
+		if res.success and res.data is Dictionary:
+			var names: Array = []
+			var current := ""
+			for u in res.data.get("users", []):
+				if not (u is Dictionary) or u.get("deactivated", false):
+					continue
+				var name := str(u.get("username", ""))
+				names.append(name)
+				if u.get("current", false):
+					current = name
+			res.data = {"users": names, "current": current}
+		callback.call(res)
+	)
+
+
+## `fxv user add <username>`: adds a user to a local or S3 repository's user database.
+static func user_add_async(username: String, callback: Callable) -> void:
+	run_command_async(["user", "add", username], callback)
+
+
 ## Starts the broker browser sign-in (`fxv login` with no username). Runs without
 ## --unattended, which would refuse the browser flow, and without the command timeout, since
 ## the user may take minutes to finish in the browser. fxv opens the browser itself.

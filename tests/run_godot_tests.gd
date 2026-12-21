@@ -400,3 +400,18 @@ func test_setup_panel_helpers():
 	assert(FxvSetupPanel.default_username_from_email("") == "", "empty email")
 	assert(FxvSetupPanel.broker_host("https://broker.fxv.dev:8443/v1") == "broker.fxv.dev:8443", "broker host")
 	print("Setup panel helpers OK")
+
+
+	print("Testing login dialog helpers...")
+	assert(FxvLoginDialog.username_problem("matt.c_1-x") == "", "valid username rejected")
+	assert(FxvLoginDialog.username_problem("") != "", "empty accepted")
+	assert(FxvLoginDialog.username_problem("-x") != "", "leading dash accepted")
+	assert(FxvLoginDialog.username_problem("a b") != "", "space accepted")
+	assert(FxvLoginDialog.username_problem("a".repeat(33)) != "", "33 chars accepted")
+	assert(FxvLoginDialog.has_user(["Alex"], "alex"), "user match ignores case")
+	assert(FxvLoginDialog.suggest_username([], "", "Matt C") == "mattc", "OS username cleaned")
+	assert(FxvLoginDialog.suggest_username(["alex", "sam"], "alex", "matt") == "sam", "single other user suggested")
+	assert(FxvLoginDialog.suggest_username(["alex", "sam"], "", "matt") == "", "no guess among several users")
+	var dlg := FxvLoginDialog.new()
+	dlg.free()
+	print("Login dialog helpers OK")
