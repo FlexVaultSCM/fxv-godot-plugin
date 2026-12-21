@@ -25,6 +25,12 @@ const SETTING_FETCH_PERIOD_SECONDS: String = "version_control/flexvault/fetch_pe
 ## Whether to automatically check for new plugin releases from GitHub and display update notifications.
 const SETTING_CHECK_FOR_UPDATES: String = "version_control/flexvault/check_for_updates"
 
+## Which releases the update check offers: Stable (promoted releases only) or Beta (also prereleases).
+const SETTING_UPDATE_CHANNEL: String = "version_control/flexvault/update_channel"
+
+const UPDATE_CHANNEL_STABLE: int = 0
+const UPDATE_CHANNEL_BETA: int = 1
+
 const DOCS_URL: String = "https://docs.fxv.dev/how-to/godot-plugin/"
 const DISCORD_URL: String = "https://fxv.dev/discord"
 
@@ -105,6 +111,15 @@ static func register_settings() -> void:
 		"type": TYPE_BOOL,
 	})
 
+	if not editor_settings.has_setting(SETTING_UPDATE_CHANNEL):
+		editor_settings.set_setting(SETTING_UPDATE_CHANNEL, UPDATE_CHANNEL_STABLE)
+	editor_settings.add_property_info({
+		"name": SETTING_UPDATE_CHANNEL,
+		"type": TYPE_INT,
+		"hint": PROPERTY_HINT_ENUM,
+		"hint_string": "Stable,Beta"
+	})
+
 
 static func get_diff_tool() -> String:
 	if not Engine.is_editor_hint():
@@ -169,6 +184,18 @@ static func get_check_for_updates() -> bool:
 	if editor_settings != null and editor_settings.has_setting(SETTING_CHECK_FOR_UPDATES):
 		return bool(editor_settings.get_setting(SETTING_CHECK_FOR_UPDATES))
 	return true
+
+
+## One of UPDATE_CHANNEL_STABLE / _BETA. Unknown values fall back to Stable.
+static func get_update_channel() -> int:
+	if not Engine.is_editor_hint():
+		return UPDATE_CHANNEL_STABLE
+	var editor_settings := EditorInterface.get_editor_settings()
+	if editor_settings != null and editor_settings.has_setting(SETTING_UPDATE_CHANNEL):
+		var value := int(editor_settings.get_setting(SETTING_UPDATE_CHANNEL))
+		if value == UPDATE_CHANNEL_BETA:
+			return UPDATE_CHANNEL_BETA
+	return UPDATE_CHANNEL_STABLE
 
 
 static func get_custom_binary_path() -> String:

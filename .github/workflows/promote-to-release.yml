@@ -1,0 +1,96 @@
+name: Promote Beta to Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to promote (e.g. v0.12.0). Leave blank to promote the newest prerelease.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+# Inputs are exposed to shell steps as env vars, never interpolated into scripts.
+env:
+  INPUT_TAG: ${{ inputs.tag }}
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Resolve target tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+            [[ "$TAG" != v* ]] && TAG="v$TAG"
+          else
+            TAG=$(gh release list --repo "$REPO" --exclude-drafts --json tagName,isPrerelease \
+              --jq '[.[] | select(.isPrerelease)][0].tagName // empty')
+          fi
+
+          if [ -z "$TAG" ]; then
+            echo "Error: no prerelease to promote."
+            exit 1
+          fi
+
+          if ! gh release view "$TAG" --repo "$REPO" --json isDraft --jq '.isDraft == false' | grep -qx true; then
+            echo "Error: $TAG has no published GitHub Release."
+            exit 1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Collect release notes since the previous GA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          PREV_GA_TAG=$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases \
+            --json tagName --jq '.[0].tagName // empty')
+          echo "Target tag: $TAG, previous GA tag: $PREV_GA_TAG"
+
+          TAGS="$TAG"
+          if [ -n "$PREV_GA_TAG" ] && [ "$PREV_GA_TAG" != "$TAG" ]; then
+            COLLECTED=$(git tag --sort=creatordate | awk -v prev="$PREV_GA_TAG" -v curr="$TAG" '
+              $0 == prev { found=1; next }
+              found { print; if ($0 == curr) exit }
+            ')
+            if echo "$COLLECTED" | grep -qx "$TAG"; then
+              TAGS="$COLLECTED"
+            fi
+          fi
+
+          NOTES=""
+          for t in $TAGS; do
+            note=$(gh release view "$t" --repo "$REPO" --json body --jq '.body // ""' 2>/dev/null || true)
+            if [ -n "$note" ]; then
+              NOTES="${NOTES}### $t"$'\n'"$note"$'\n\n'
+            fi
+          done
+          printf '%s\n' "$NOTES" > release_notes.txt
+
+      - name: Mark GitHub Release as GA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: gh release edit "$TAG" --prerelease=false --latest --repo "${{ github.repository }}"
+
+      - name: Draft GA announcement to #release-staging
+        uses: FlexVaultSCM/discord-release-action@d8e93c920910051ab309fd091e2e225816ec29e5 # v1.0.2
+        with:
+          webhook-url: ${{ secrets.DISCORD_STAGING_WEBHOOK }}
+          tag: ${{ steps.resolve.outputs.tag }}
+          body-file: release_notes.txt
+          product-name: "FlexVault Godot Plugin"
+          docs-url: "https://docs.fxv.dev/how-to/godot-plugin"

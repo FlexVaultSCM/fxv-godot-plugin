@@ -111,6 +111,13 @@ func test_version_guard():
 	var manifest_res_bad = FxvVersionGuard.process_remote_manifest("{bad json")
 	assert(manifest_res_bad["update_available"] == false, "Malformed manifest should not trigger update")
 
+	# Beta channel: newest non-draft release by semver, prereleases included
+	var releases_json = '[{"tag_name":"v0.12.0","prerelease":false,"draft":false},{"tag_name":"v0.14.0","prerelease":false,"draft":true},{"tag_name":"v0.13.0","prerelease":true,"draft":false},{"tag_name":"nightly","prerelease":true,"draft":false}]'
+	assert(FxvVersionGuard.pick_newest_release_tag(releases_json) == "v0.13.0", "Expected newest non-draft release tag")
+	assert(FxvVersionGuard.pick_newest_release_tag("[]") == "", "Empty release list should pick nothing")
+	assert(FxvVersionGuard.pick_newest_release_tag("{bad json") == "", "Malformed release list should pick nothing")
+	assert(FxvVersionGuard.release_manifest_url("v0.13.0") == "https://github.com/FlexVaultSCM/fxv-godot-plugin/releases/download/v0.13.0/version.json", "Unexpected beta manifest URL")
+
 	# Reset override and caches so subsequent tests are not contaminated
 	FxvVersionGuard.set_plugin_version_override("")
 	FxvVersionGuard.reset_cached_version()

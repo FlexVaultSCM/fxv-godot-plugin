@@ -14,7 +14,7 @@ Godot Engine 4.x Editor Version Control plugin for [FlexVault](https://fxv.dev).
 ## Installation
 
 ### Option 1: Release Archive
-1. Download the latest release `.zip` (`fxv-godot-plugin.zip`) from [GitHub Releases](https://github.com/FlexVaultSCM/fxv-godot-plugin/releases).
+1. Download the latest release `.zip` (`fxv-godot-plugin.zip`) from [GitHub Releases](https://github.com/FlexVaultSCM/fxv-godot-plugin/releases). Releases marked *Pre-release* are betas; pick the one marked *Latest* for the stable build.
 2. Extract the `addons/flexvault/` folder into your Godot project's root `addons/` directory:
    ```text
    res://
@@ -39,6 +39,7 @@ Settings can be customized in **Editor -> Editor Settings -> Version Control -> 
 * **Periodic Snapshot Interval** (`version_control/flexvault/periodic_snapshot_seconds`): Interval in seconds between periodic background auto-snapshots while uncommitted edits exist (defaults to 300 seconds / 5 minutes; set to `0` to disable).
 * **Fetch Period** (`version_control/flexvault/fetch_period_seconds`): Interval in seconds between periodic background `fxv fetch` attempts to pull remote metadata (defaults to 120 seconds; set to `0` to disable).
 * **Check for Updates** (`version_control/flexvault/check_for_updates`): Automatically check for new plugin releases from GitHub and display update notifications (enabled by default).
+* **Update Channel** (`version_control/flexvault/update_channel`): `Stable` (default) only offers promoted releases. `Beta` also offers prereleases, so you can try a release before it is promoted.
 
 ---
 
