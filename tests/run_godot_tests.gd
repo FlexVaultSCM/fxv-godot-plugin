@@ -9,6 +9,7 @@ func _init():
 	test_settings()
 	test_runner()
 	test_ui()
+	test_setup_panel_helpers()
 	print("--- All Godot Tests Passed Successfully! ---")
 	quit(0)
 
@@ -37,7 +38,7 @@ func test_version_guard():
 	var res_old = FxvVersionGuard.check_version(below_min)
 	assert(res_old["compatible"] == false, "Version below min should be incompatible")
 
-	for ok_ver in ["0.17.0", "1.0.0", "1.9.9"]:
+	for ok_ver in ["0.14.0", "0.17.0", "1.0.0", "1.9.9"]:
 		assert(FxvVersionGuard.check_version(ok_ver)["compatible"] == true, "Version %s should be compatible" % ok_ver)
 
 	var res_high = FxvVersionGuard.check_version(max_str)
@@ -387,3 +388,15 @@ func test_ui():
 
 	dock.free()
 	print("FxvBottomDock OK.")
+
+
+func test_setup_panel_helpers():
+	print("Testing setup panel helpers...")
+	assert(FxvSetupPanel.repo_name_problem("my-game_1.0") == "", "valid repo name rejected")
+	assert(FxvSetupPanel.repo_name_problem("my game") != "", "space accepted")
+	assert(FxvSetupPanel.repo_name_problem("..") != "", ".. accepted")
+	assert(FxvSetupPanel.repo_name_problem("a".repeat(65)) != "", "65 chars accepted")
+	assert(FxvSetupPanel.default_username_from_email("Matt.C+x@fxv.dev") == "matt.cx", "username default")
+	assert(FxvSetupPanel.default_username_from_email("") == "", "empty email")
+	assert(FxvSetupPanel.broker_host("https://broker.fxv.dev:8443/v1") == "broker.fxv.dev:8443", "broker host")
+	print("Setup panel helpers OK")

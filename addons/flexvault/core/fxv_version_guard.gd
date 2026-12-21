@@ -5,7 +5,7 @@ extends RefCounted
 ## Semantic version comparison and compatibility guard for FlexVault CLI.
 
 const MIN_MAJOR: int = 0
-const MIN_MINOR: int = 11
+const MIN_MINOR: int = 14
 const MIN_PATCH: int = 0
 
 const MAX_MAJOR: int = 2
