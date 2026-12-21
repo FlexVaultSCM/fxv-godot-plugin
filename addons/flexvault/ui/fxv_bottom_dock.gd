@@ -435,7 +435,7 @@ func _update_changes_tree() -> void:
 			item.set_tooltip_text(1, f.conflict_state.description)
 
 		# You and another workspace both changed this file: the likeliest future conflict.
-		var others := FxvEditState.get_instance().get_editors(f.path)
+		var others := FxvEditState.get_instance().get_flagged_editors(f.path)
 		if not others.is_empty():
 			item.set_text(1, status_text + " (also edited elsewhere)")
 			item.set_custom_color(1, Color(1.0, 0.7, 0.2))
@@ -1164,9 +1164,9 @@ func _on_edits_changed() -> void:
 		return
 	var mine := 0
 	for f in FxvStateCache.get_instance().get_changed_files():
-		if not state.get_editors(f.path).is_empty():
+		if not state.get_flagged_editors(f.path).is_empty():
 			mine += 1
-	_edits_btn.text = "%d file%s edited elsewhere" % [paths.size(), "" if paths.size() == 1 else "s"]
+	_edits_btn.text = "%d item%s edited elsewhere" % [paths.size(), "" if paths.size() == 1 else "s"]
 	if mine > 0:
 		_edits_btn.text += " (%d you changed too)" % mine
 	var lines: Array = []

@@ -458,7 +458,9 @@ func _on_menu_discord() -> void:
 
 func _on_state_changed_for_edits() -> void:
 	# A status refresh may have fetched new edit state; reading it back needs no network.
-	if not _state_cache.is_refreshing():
+	# Skip after a failed status refresh: the workspace is unreachable or signed out, and
+	# reading edit state would only start another failing process.
+	if not _state_cache.is_refreshing() and _state_cache.last_refresh_succeeded():
 		FxvEditState.get_instance().refresh()
 
 

@@ -19,6 +19,7 @@ var _workspace_changes: Array[FxvDto.FileStatusItem] = []
 var _unpublished_changes: Array[FxvDto.FileStatusItem] = []
 var _latest_status: FxvDto.StatusPayload = null
 var _is_refreshing: bool = false
+var _last_refresh_ok: bool = false
 var _last_refresh_time: float = 0.0
 ## Set when status reports a missing or expired broker sign-in, or any fxv call exits 95.
 ## Cleared by a successful sign-in or a status that reports a valid session.
@@ -136,8 +137,14 @@ func refresh(skip_remote_update: bool = false, skip_scan: bool = false) -> void:
 	FxvRunner.get_status_async(_on_refresh_complete, skip_remote_update, skip_scan)
 
 
+## Whether the most recent status refresh succeeded.
+func last_refresh_succeeded() -> bool:
+	return _last_refresh_ok
+
+
 func _on_refresh_complete(res: FxvRunner.FxvResult) -> void:
 	_is_refreshing = false
+	_last_refresh_ok = res.success
 	_last_refresh_time = Time.get_ticks_msec() / 1000.0
 
 	if res.success and res.data is FxvDto.StatusPayload:
