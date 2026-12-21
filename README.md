@@ -56,7 +56,7 @@ Settings can be customized in **Editor -> Editor Settings -> Version Control -> 
   * **Branch Swapping**: View and switch branches directly from the toolbar menu (`fxv branch switch`), with safety pre-checks and filesystem re-scanning.
   * **History & Revision Jumping**: Browse repository commit history (revisions, authors, commit descriptions, commit hashes) and jump to any historical revision (`fxv goto`).
 * **Edit Awareness**:
-  * Shows how many files other workspaces are editing (from `fxv edits`), marks your changed files that someone else is also editing, and warns once when you open or save one.
+  * Marks your changed files that another workspace is also editing (from `fxv edits`), and warns once when you open or save one.
   * **Project > Tools > FlexVault: Who Else Is Editing Selection?** asks the server who is editing the selected files.
   * Edit state is advisory and only covers snapshotted edits in workspaces that share it.
 * **Companion File Atomicity**:
