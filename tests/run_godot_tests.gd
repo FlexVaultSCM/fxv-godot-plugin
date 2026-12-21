@@ -37,6 +37,9 @@ func test_version_guard():
 	var res_old = FxvVersionGuard.check_version(below_min)
 	assert(res_old["compatible"] == false, "Version below min should be incompatible")
 
+	for ok_ver in ["0.17.0", "1.0.0", "1.9.9"]:
+		assert(FxvVersionGuard.check_version(ok_ver)["compatible"] == true, "Version %s should be compatible" % ok_ver)
+
 	var res_high = FxvVersionGuard.check_version(max_str)
 	assert(res_high["compatible"] == false, "Max version should be incompatible")
 	assert(res_high["error"].find("update the FlexVault Godot plugin") != -1, "High version error message mismatch: " + res_high["error"])
@@ -293,6 +296,69 @@ func test_runner():
 	FxvRunner.apply_client_upgrade_required(other_res)
 	assert(other_res.error_message == "boom", "Non-94 errors should pass through unchanged: " + other_res.error_message)
 	assert(FxvVersionGuard.is_compatible() == null, "Non-94 errors should not touch the version guard")
+	# Exit 95 (AuthRequired) with a broker-error payload: parsed, not treated as an upgrade.
+	var auth_res := FxvRunner.FxvResult.new()
+	auth_res.exit_code = FxvRunner.EXIT_AUTH_REQUIRED
+	auth_res.raw_stdout = "Opening browser...\n" + JSON.stringify({"message": {"kind": "error", "payload": {
+		"exit_code": 95, "message": "Your FlexVault session expired",
+		"error_data": {"kind": "broker-error", "version": "1.0", "payload": {"reason": "token_expired", "broker": "https://broker.fxv.dev/", "http_status": 401}}
+	}}})
+	FxvRunner.parse_cli_output(auth_res)
+	FxvRunner.apply_client_upgrade_required(auth_res)
+	FxvRunner.apply_exit_code_guidance(auth_res)
+	assert(auth_res.is_auth_required(), "Exit 95 should be auth-required")
+	assert(not auth_res.is_client_upgrade_required(), "Exit 95 is not an upgrade")
+	assert(auth_res.broker_reason() == "token_expired", "Broker reason mismatch: " + auth_res.broker_reason())
+	assert(auth_res.error_message == "Your FlexVault session expired", "Exit 95 message should pass through: " + auth_res.error_message)
+	assert(FxvVersionGuard.is_compatible() == null, "Exit 95 should not touch the version guard")
+
+	var no_token_res := FxvRunner.FxvResult.new()
+	no_token_res.exit_code = 1
+	no_token_res.broker_error = {"reason": "not_authenticated"}
+	assert(no_token_res.is_auth_required(), "not_authenticated reason should be auth-required")
+
+	var cache := FxvStateCache.get_instance()
+	cache.clear()
+	assert(cache.note_auth_failure(auth_res), "Cache should record exit 95")
+	assert(cache.needs_broker_sign_in(), "Cache should need sign-in after exit 95")
+	cache.clear_broker_sign_in()
+	assert(not cache.needs_broker_sign_in(), "Sign-in flag should clear")
+	assert(not cache.note_auth_failure(other_res), "Exit 1 is not an auth failure")
+
+	# Exit codes with a recovery step.
+	var repo_up := FxvRunner.FxvResult.new()
+	repo_up.exit_code = FxvRunner.EXIT_REPOSITORY_UPGRADE_REQUIRED
+	repo_up.error_message = "Repository format 3 is too old"
+	FxvRunner.apply_exit_code_guidance(repo_up)
+	assert(repo_up.error_message == "Repository format 3 is too old. Run 'fxv repo upgrade' to upgrade the repository format.", "Exit 96 message: " + repo_up.error_message)
+	var repo_up2 := FxvRunner.FxvResult.new()
+	repo_up2.exit_code = FxvRunner.EXIT_REPOSITORY_UPGRADE_REQUIRED
+	repo_up2.error_message = "Run fxv repo upgrade first."
+	FxvRunner.apply_exit_code_guidance(repo_up2)
+	assert(repo_up2.error_message == "Run fxv repo upgrade first.", "Exit 96 should not repeat the hint: " + repo_up2.error_message)
+	var interrupted := FxvRunner.FxvResult.new()
+	interrupted.exit_code = FxvRunner.EXIT_SYNC_INTERRUPTED
+	interrupted.error_message = "Command failed with exit code 98"
+	FxvRunner.apply_exit_code_guidance(interrupted)
+	assert(interrupted.error_message == "Run 'fxv resume' to finish the interrupted sync.", "Exit 98 message: " + interrupted.error_message)
+	var locked := FxvRunner.FxvResult.new()
+	locked.exit_code = FxvRunner.EXIT_WORKSPACE_LOCKED
+	locked.error_message = "Workspace is locked"
+	FxvRunner.apply_exit_code_guidance(locked)
+	assert(locked.error_message.begins_with("Workspace is locked. Another fxv process"), "Exit 99 message: " + locked.error_message)
+
+	# Repository setup args.
+	assert(FxvRunner.build_init_args("", "C:/proj") == ["init", "--local-only", "--path", "C:/proj"], "Local init args")
+	assert(FxvRunner.build_init_args("fxv://broker.fxv.dev/acme/game", "C:/proj") == ["init", "fxv://broker.fxv.dev/acme/game", "--path", "C:/proj"], "Broker init args")
+	assert(FxvRunner.build_repo_new_args("fxv://h/t/r", "ana") == ["repo", "new", "fxv://h/t/r", "--admin-username", "ana"], "repo new args")
+	assert(FxvRunner.build_broker_repo_uri("https://broker.fxv.dev/", "acme", "game") == "fxv://broker.fxv.dev/acme/game", "Broker URI")
+	assert(FxvRunner.build_broker_repo_uri("http://127.0.0.1:8080", "acme", "game") == "fxv://127.0.0.1:8080/acme/game", "Broker URI with port")
+
+	# Status remote/auth fields.
+	var sp := FxvDto.StatusPayload.from_dict({"remote": {"mode": "broker", "broker": "https://broker.fxv.dev/"}, "auth": {"required": true, "state": "expired"}})
+	assert(sp.is_broker and sp.needs_broker_login and sp.broker_url == "https://broker.fxv.dev/", "Broker status parse")
+	var sp_local := FxvDto.StatusPayload.from_dict({"remote": {"mode": "local"}})
+	assert(not sp_local.is_broker and not sp_local.needs_broker_login, "Local status parse")
 	print("FxvRunner OK.")
 
 func test_ui():

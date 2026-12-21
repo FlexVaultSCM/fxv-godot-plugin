@@ -367,6 +367,10 @@ func _trigger_periodic_fetch() -> void:
 			if payload != null and payload.bytes_downloaded > 0:
 				# Remote metadata was already fetched; skip remote update during subsequent status refresh
 				_state_cache.refresh(true, false)
+		elif _state_cache.note_auth_failure(res) or res.is_client_upgrade_required():
+			# Already reported once (sign-in prompt in the dock, or the upgrade error);
+			# don't repeat it on every fetch period.
+			pass
 		else:
 			push_warning("[FlexVault] Periodic fetch failed (non-fatal): " + res.error_message)
 	)

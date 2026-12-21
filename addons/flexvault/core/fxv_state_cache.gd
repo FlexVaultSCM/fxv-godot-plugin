@@ -20,6 +20,12 @@ var _unpublished_changes: Array[FxvDto.FileStatusItem] = []
 var _latest_status: FxvDto.StatusPayload = null
 var _is_refreshing: bool = false
 var _last_refresh_time: float = 0.0
+## Set when status reports a missing or expired broker sign-in, or any fxv call exits 95.
+## Cleared by a successful sign-in or a status that reports a valid session.
+var _broker_sign_in_required: bool = false
+## Logged once per sign-in-required episode so the periodic fetch and status polls don't
+## repeat the same warning every few seconds.
+var _sign_in_warning_logged: bool = false
 
 static func _normalize_cache_key(p: String) -> String:
 	var norm := FxvMetaHelper.normalize_separators(p)
@@ -29,6 +35,8 @@ static func _normalize_cache_key(p: String) -> String:
 
 func clear() -> void:
 	_latest_status = null
+	_broker_sign_in_required = false
+	_sign_in_warning_logged = false
 	_path_to_status.clear()
 	_changed_files.clear()
 	_workspace_changes.clear()
@@ -36,6 +44,39 @@ func clear() -> void:
 
 func is_refreshing() -> bool:
 	return _is_refreshing
+
+func needs_broker_sign_in() -> bool:
+	return _broker_sign_in_required
+
+
+## Records a failed fxv call that exited 95 (or reported a not_authenticated/token_expired
+## broker error). Returns true if the result was an auth failure.
+func note_auth_failure(res: FxvRunner.FxvResult) -> bool:
+	if res == null or res.success or not res.is_auth_required():
+		return false
+	_set_sign_in_required(true, res.error_message)
+	return true
+
+
+## Call after a successful `fxv login` so the prompt goes away before the next status poll.
+func clear_broker_sign_in() -> void:
+	_set_sign_in_required(false, "")
+
+
+func _set_sign_in_required(required: bool, detail: String) -> void:
+	var changed := required != _broker_sign_in_required
+	_broker_sign_in_required = required
+	if required and not _sign_in_warning_logged:
+		_sign_in_warning_logged = true
+		var msg := "Broker sign-in required. Click 'Sign In' in the FlexVault panel."
+		if not detail.is_empty():
+			msg = "%s (%s)" % [msg, detail]
+		push_warning("[FlexVault] " + msg)
+	elif not required:
+		_sign_in_warning_logged = false
+	if changed:
+		state_changed.emit()
+
 
 func get_latest_status() -> FxvDto.StatusPayload:
 	return _latest_status
@@ -102,6 +143,13 @@ func _on_refresh_complete(res: FxvRunner.FxvResult) -> void:
 	if res.success and res.data is FxvDto.StatusPayload:
 		var status_payload: FxvDto.StatusPayload = res.data
 		_apply_status(status_payload)
+		if status_payload.is_broker:
+			if status_payload.needs_broker_login:
+				_set_sign_in_required(true, "")
+			elif status_payload.auth_state == "authenticated":
+				_set_sign_in_required(false, "")
+	elif note_auth_failure(res):
+		pass
 	else:
 		if not res.error_message.is_empty():
 			push_warning("[FlexVault] Status refresh failed: " + res.error_message)
