@@ -704,6 +704,27 @@ static func fetch(repair: bool = false) -> FxvResult:
 	return res
 
 
+## Builds `fxv edits` for repo-relative `paths` (anchored at the workspace root), or everything
+## when empty. `skip_remote_update` reads the edit state stored by the last fetch, with no network.
+static func build_edits_args(paths: Array, skip_remote_update: bool) -> Array:
+	var args := ["edits"]
+	if skip_remote_update:
+		args.append("--skip-remote-update")
+	for p in paths:
+		var s := str(p).replace("\\", "/")
+		args.append(s if s.begins_with("/") else "/" + s)
+	return args
+
+
+static func edits_async(paths: Array, skip_remote_update: bool, callback: Callable) -> void:
+	run_command_async(build_edits_args(paths, skip_remote_update), func(res: FxvResult) -> void:
+		if res.success and res.data is Dictionary:
+			res.data = FxvDto.EditsPayload.from_dict(res.data)
+		if callback.is_valid():
+			callback.call(res)
+	)
+
+
 static func fetch_async(callback: Callable, repair: bool = false) -> void:
 	run_command_async(build_fetch_args(repair), func(res: FxvResult) -> void:
 		if res.success and res.data is Dictionary:

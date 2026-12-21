@@ -10,6 +10,7 @@ func _init():
 	test_runner()
 	test_ui()
 	test_setup_panel_helpers()
+	test_edit_awareness()
 	print("--- All Godot Tests Passed Successfully! ---")
 	quit(0)
 
@@ -415,3 +416,63 @@ func test_setup_panel_helpers():
 	var dlg := FxvLoginDialog.new()
 	dlg.free()
 	print("Login dialog helpers OK")
+
+
+func test_edit_awareness():
+	print("Testing edit awareness...")
+	assert(FxvEditState.is_hard_to_merge("levels/main.tscn"), ".tscn is hard to merge")
+	assert(FxvEditState.is_hard_to_merge("art/hero.png"), ".png is hard to merge")
+	assert(not FxvEditState.is_hard_to_merge("scripts/player.gd"), ".gd merges")
+	assert(not FxvEditState.is_hard_to_merge(".fxvignore"), ".fxvignore merges")
+	assert(FxvEditState.should_warn_for("a.tscn", FxvSettings.EDIT_WARNINGS_HARD_TO_MERGE))
+	assert(not FxvEditState.should_warn_for("a.gd", FxvSettings.EDIT_WARNINGS_HARD_TO_MERGE))
+	assert(FxvEditState.should_warn_for("a.gd", FxvSettings.EDIT_WARNINGS_ALL))
+	assert(not FxvEditState.should_warn_for("a.tscn", FxvSettings.EDIT_WARNINGS_OFF))
+
+	assert(FxvRunner.build_edits_args([], true) == ["edits", "--skip-remote-update"], "edits all")
+	assert(FxvRunner.build_edits_args(["levels\\main.tscn", "/art"], false) == ["edits", "/levels/main.tscn", "/art"], "edits anchored paths")
+
+	var d := {"shared": true, "patterns": [
+		{"pattern": "/levels", "base": "levels", "edits": [
+			{"path": "levels/main.tscn", "kind": "at", "change": "modified", "workspace_id": "w1", "workspace_name": "laptop", "user": "alex", "branch": "main", "workspace_stale": false, "user_id": 2, "branch_retired": false, "revision_time_millis_since_epoch_utc": 5, "revision_stale": false, "workspace_last_modified_millis_since_epoch_utc": 5},
+			{"path": "levels", "kind": "below", "files": 3, "workspace_id": "w2", "user": null, "user_id": 3, "branch_retired": false, "revision_time_millis_since_epoch_utc": 5, "revision_stale": false, "workspace_last_modified_millis_since_epoch_utc": 5, "workspace_stale": true}]},
+		{"pattern": "/levels/main.tscn", "base": "levels/main.tscn", "edits": [
+			{"path": "levels/main.tscn", "kind": "at", "change": "modified", "workspace_id": "w1", "user": "alex"}]}]}
+	var payload := FxvDto.EditsPayload.from_dict(d)
+	assert(payload.shared, "shared parsed")
+	assert(payload.entries.size() == 2, "duplicate edit across patterns kept once, got %d" % payload.entries.size())
+	assert(payload.entries[0].describe() == "alex (laptop, branch main)", "describe: " + payload.entries[0].describe())
+	assert(payload.entries[1].user == "", "null user")
+
+	var state := FxvEditState.new()
+	state.apply_payload(payload)
+	assert(state.get_editors("levels/main.tscn").size() == 1, "editors at path")
+	assert(state.get_editors("/levels/main.tscn").size() == 1, "leading slash normalized")
+	assert(state.get_edited_paths(FxvSettings.EDIT_WARNINGS_ALL) == ["levels/main.tscn"], "below entries not listed as files")
+	if OS.get_name() == "Windows":
+		assert(state.get_editors("Levels/Main.tscn").size() == 1, "case ignored on Windows")
+
+	# A folder added as one unit covers every file inside it.
+	var sub := FxvDto.EditsPayload.from_dict({"shared": true, "patterns": [{"pattern": "**", "base": "", "edits": [
+		{"path": "art", "kind": "at", "change": "subtree", "files": 4, "workspace_id": "w3", "user": "sam"},
+		{"path": "scripts/player.gd", "kind": "at", "change": "modified", "workspace_id": "w3", "user": "sam"}]}]})
+	state.apply_payload(sub)
+	assert(state.get_editors("art/hero.png").size() == 1, "subtree covers files inside")
+	assert(state.get_editors("artwork/x.png").is_empty(), "subtree prefix needs a separator")
+	assert(state.get_editors("levels/main.tscn").is_empty(), "old payload replaced")
+	var htm := FxvSettings.EDIT_WARNINGS_HARD_TO_MERGE
+	assert(state.get_edited_paths(htm) == ["art/"], "hard-to-merge mode hides .gd: %s" % [state.get_edited_paths(htm)])
+	assert(state.get_flagged_editors("scripts/player.gd", htm).is_empty(), ".gd not flagged in hard-to-merge mode")
+	assert(state.get_flagged_editors("art/hero.png", htm).size() == 1, "file in subtree flagged")
+	assert(state.get_edited_paths(FxvSettings.EDIT_WARNINGS_ALL) == ["art/", "scripts/player.gd"], "all mode lists everything")
+	assert(state.get_edited_paths(FxvSettings.EDIT_WARNINGS_OFF).is_empty(), "off mode lists nothing")
+	state.clear()
+	assert(state.get_editors("art/hero.png").is_empty(), "clear empties subtrees")
+
+	var text := FxvContextMenu.format_who_edits(["levels"], payload)
+	assert(text.find("3 files changed inside") != -1 and text.find("(stale)") != -1, "who edits text: " + text)
+	var unshared := FxvDto.EditsPayload.from_dict({"shared": false, "patterns": []})
+	assert(FxvContextMenu.format_who_edits(["a.tscn"], unshared).find("does not share") != -1, "unshared text")
+	var empty := FxvDto.EditsPayload.from_dict({"shared": true, "patterns": []})
+	assert(FxvContextMenu.format_who_edits(["a.tscn"], empty).begins_with("Nobody else"), "empty text")
+	print("Edit awareness OK")

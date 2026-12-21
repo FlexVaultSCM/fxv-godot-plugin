@@ -85,6 +85,12 @@ func _enter_tree() -> void:
 	FxvContextMenu.register_actions(self)
 	add_tool_menu_item(MENU_SWITCH_USER, func() -> void: _bottom_dock.open_login_dialog())
 
+	# Edit awareness: read the edit state after each status refresh, and warn when the user
+	# opens or saves a file another workspace is editing.
+	_state_cache.state_changed.connect(_on_state_changed_for_edits)
+	scene_changed.connect(_on_scene_changed_for_edits)
+	resource_saved.connect(_on_resource_saved_for_edits)
+
 	# Auto-refresh timer (polls status every 10 seconds if editor is active)
 	_auto_refresh_timer = Timer.new()
 	_auto_refresh_timer.wait_time = AUTO_REFRESH_INTERVAL_SECONDS
@@ -226,7 +232,10 @@ func _exit_tree() -> void:
 		file_system_dock.folder_removed.disconnect(_on_folder_removed)
 
 	if _state_cache != null:
+		if _state_cache.state_changed.is_connected(_on_state_changed_for_edits):
+			_state_cache.state_changed.disconnect(_on_state_changed_for_edits)
 		_state_cache.clear()
+	FxvEditState.get_instance().clear()
 
 	FxvSettings.invalidate_repo_root()
 	FxvVersionGuard.reset_cached_version()
@@ -445,3 +454,29 @@ func _on_menu_docs() -> void:
 func _on_menu_discord() -> void:
 	OS.shell_open("https://fxv.dev/discord")
 
+
+
+func _on_state_changed_for_edits() -> void:
+	# A status refresh may have fetched new edit state; reading it back needs no network.
+	# Skip after a failed status refresh: the workspace is unreachable or signed out, and
+	# reading edit state would only start another failing process.
+	if not _state_cache.is_refreshing() and _state_cache.last_refresh_succeeded():
+		FxvEditState.get_instance().refresh()
+
+
+func _on_scene_changed_for_edits(scene_root: Node) -> void:
+	if scene_root != null and not scene_root.scene_file_path.is_empty():
+		_warn_if_edited_elsewhere(scene_root.scene_file_path)
+
+
+func _on_resource_saved_for_edits(resource: Resource) -> void:
+	if resource != null and not resource.resource_path.is_empty() and not resource.resource_path.contains("::"):
+		_warn_if_edited_elsewhere(resource.resource_path)
+
+
+func _warn_if_edited_elsewhere(res_path: String) -> void:
+	if not FxvSettings.is_in_flexvault_repository():
+		return
+	var rel := FxvMetaHelper.to_repo_relative_path(res_path, FxvSettings.get_repository_root(), FxvSettings.get_project_root())
+	if not rel.is_empty():
+		FxvEditState.get_instance().warn_if_edited(rel)

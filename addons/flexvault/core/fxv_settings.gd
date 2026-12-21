@@ -25,6 +25,13 @@ const SETTING_FETCH_PERIOD_SECONDS: String = "version_control/flexvault/fetch_pe
 ## Whether to automatically check for new plugin releases from GitHub and display update notifications.
 const SETTING_CHECK_FOR_UPDATES: String = "version_control/flexvault/check_for_updates"
 
+## Which files to warn about when another workspace is editing them: Off (0), Hard-to-Merge Files (1), or All Files (2).
+const SETTING_EDIT_WARNINGS: String = "version_control/flexvault/edit_warnings"
+
+const EDIT_WARNINGS_OFF: int = 0
+const EDIT_WARNINGS_HARD_TO_MERGE: int = 1
+const EDIT_WARNINGS_ALL: int = 2
+
 const DOCS_URL: String = "https://docs.fxv.dev/how-to/godot-plugin/"
 const DISCORD_URL: String = "https://fxv.dev/discord"
 
@@ -98,6 +105,15 @@ static func register_settings() -> void:
 		"hint_string": "0,3600,1,suffix:s"
 	})
 
+	if not editor_settings.has_setting(SETTING_EDIT_WARNINGS):
+		editor_settings.set_setting(SETTING_EDIT_WARNINGS, EDIT_WARNINGS_HARD_TO_MERGE)
+	editor_settings.add_property_info({
+		"name": SETTING_EDIT_WARNINGS,
+		"type": TYPE_INT,
+		"hint": PROPERTY_HINT_ENUM,
+		"hint_string": "Off,Hard-to-Merge Files,All Files"
+	})
+
 	if not editor_settings.has_setting(SETTING_CHECK_FOR_UPDATES):
 		editor_settings.set_setting(SETTING_CHECK_FOR_UPDATES, true)
 	editor_settings.add_property_info({
@@ -159,6 +175,16 @@ static func get_fetch_period_seconds() -> float:
 	if editor_settings != null and editor_settings.has_setting(SETTING_FETCH_PERIOD_SECONDS):
 		return float(editor_settings.get_setting(SETTING_FETCH_PERIOD_SECONDS))
 	return 120.0
+
+
+## Which files get a warning when another workspace is editing them (EDIT_WARNINGS_*).
+static func get_edit_warnings_mode() -> int:
+	if not Engine.is_editor_hint():
+		return EDIT_WARNINGS_HARD_TO_MERGE
+	var editor_settings := EditorInterface.get_editor_settings()
+	if editor_settings != null and editor_settings.has_setting(SETTING_EDIT_WARNINGS):
+		return int(editor_settings.get_setting(SETTING_EDIT_WARNINGS))
+	return EDIT_WARNINGS_HARD_TO_MERGE
 
 
 ## Whether to check GitHub release manifests for newer compatible plugin versions on startup.

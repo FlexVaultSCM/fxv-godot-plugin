@@ -39,6 +39,7 @@ Settings can be customized in **Editor -> Editor Settings -> Version Control -> 
 * **Periodic Snapshot Interval** (`version_control/flexvault/periodic_snapshot_seconds`): Interval in seconds between periodic background auto-snapshots while uncommitted edits exist (defaults to 300 seconds / 5 minutes; set to `0` to disable).
 * **Fetch Period** (`version_control/flexvault/fetch_period_seconds`): Interval in seconds between periodic background `fxv fetch` attempts to pull remote metadata (defaults to 120 seconds; set to `0` to disable).
 * **Check for Updates** (`version_control/flexvault/check_for_updates`): Automatically check for new plugin releases from GitHub and display update notifications (enabled by default).
+* **Edit Warnings** (`version_control/flexvault/edit_warnings`): Which files to flag when another workspace has snapshotted edits to them: `Off`, `Hard-to-Merge Files` (default; scenes, resources and binary assets), or `All Files`.
 
 ---
 
@@ -54,6 +55,10 @@ Settings can be customized in **Editor -> Editor Settings -> Version Control -> 
   * **Workspace Synchronization**: One-click synchronization (`fxv sync`) to pull latest revisions from remote and rebase local drafts.
   * **Branch Swapping**: View and switch branches directly from the toolbar menu (`fxv branch switch`), with safety pre-checks and filesystem re-scanning.
   * **History & Revision Jumping**: Browse repository commit history (revisions, authors, commit descriptions, commit hashes) and jump to any historical revision (`fxv goto`).
+* **Edit Awareness**:
+  * Marks your changed files that another workspace is also editing (from `fxv edits`), and warns once when you open or save one.
+  * **Project > Tools > FlexVault: Who Else Is Editing Selection?** asks the server who is editing the selected files.
+  * Edit state is advisory and only covers snapshotted edits in workspaces that share it.
 * **Companion File Atomicity**:
   * Automatically coordinates Godot engine companion files (`.import` and `.uid`) whenever files are reverted or resolved to prevent broken resource links.
 * **Mutation Safety Guards**:

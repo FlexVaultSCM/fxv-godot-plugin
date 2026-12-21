@@ -321,6 +321,7 @@ func _connect_signals() -> void:
 
 	var cache := FxvStateCache.get_instance()
 	cache.state_changed.connect(_on_state_changed)
+	FxvEditState.get_instance().edits_changed.connect(_on_edits_changed)
 
 ## " | fxv <cli version> / plugin <plugin version> (beta)", omitting either half that isn't known yet
 ## (CLI version check hasn't completed, or plugin.cfg couldn't be read).
@@ -423,6 +424,13 @@ func _update_changes_tree() -> void:
 
 		if f.conflict_state != null:
 			item.set_tooltip_text(1, f.conflict_state.description)
+
+		# You and another workspace both changed this file: the likeliest future conflict.
+		var others := FxvEditState.get_instance().get_flagged_editors(f.path)
+		if not others.is_empty():
+			item.set_text(1, status_text + " (also edited elsewhere)")
+			item.set_custom_color(1, Color(1.0, 0.7, 0.2))
+			item.set_tooltip_text(1, "Also being edited by %s." % FxvEditState.describe_editors(others))
 
 		if previously_selected.has(f.path):
 			item.select(0)
@@ -1137,3 +1145,8 @@ func _on_goto_pressed() -> void:
 			_note_auth_failure(res)
 			push_error("[FlexVault] Goto revision failed: " + res.error_message)
 	)
+
+
+func _on_edits_changed() -> void:
+	# Edit state only shows as per-file markers in the changes list.
+	_update_changes_tree()
